@@ -1,0 +1,12 @@
+# St. Peter's Boys Mumias — Remedial Management Portal
+# This is a signed-in school operations system. Only the public entry
+# pages are crawlable; all dashboard areas stay disallowed.
+User-agent: *
+Allow: /
+Disallow: /staff/
+Disallow: /parent/
+Disallow: /change-password
+Disallow: /500
+Disallow: /404
+
+Sitemap: /sitemap.xml

@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/* CLS guards: reserve the scrollbar gutter so content width never jumps
+   when scrollbars appear/disappear between views, and keep images from
+   overflowing their reserved boxes. (No web fonts are loaded — system
+   stack only — so there is no font-swap shift to guard with
+   font-display.) */
+html {
+  scrollbar-gutter: stable;
+}
+
+img {
+  max-width: 100%;
+}
+
+/*
+ * Design tokens — extracted from the school crest (client/public/logo-small.webp)
+ * and the previous system theme:
+ *   brand-primary #11582a  crest green (dominant opaque colour in logo)
+ *   brand-accent  #cea83d  crest gold (average; core pixels #d8ab38)
+ *   surface-canvas #f4f5fa neutral workspace canvas
+ *   crest red #b8232a is a minor logo detail and is intentionally not used
+ *   as a UI colour; status reds remain semantic.
+ * All styling is Tailwind utilities against these tokens — no component CSS.
+ */
+@theme {
+  --color-brand-primary: #11582a;
+  --color-brand-dark: #0d4621;
+  --color-brand-accent: #cea83d;
+  --color-brand-tint: #eff5f0;
+
+  --color-brand-50: #eff5f0;
+  --color-brand-100: #d7e8d9;
+  --color-brand-200: #b0d2b6;
+  --color-brand-300: #7fb48c;
+  --color-brand-400: #4c9463;
+  --color-brand-500: #2d7a45;
+  --color-brand-600: #1d6735;
+  --color-brand-700: #17592c;
+  --color-brand-800: #11582a;
+  --color-brand-900: #0d4621;
+  --color-brand-950: #08331a;
+
+  --color-gold-400: #d8ab38;
+  --color-gold-500: #cea83d;
+  --color-gold-600: #b8942f;
+
+  --color-surface: #f4f5fa;
+  --color-surface-canvas: #f4f5fa;
+}

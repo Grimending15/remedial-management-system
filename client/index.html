@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/webp" href="/logo-small.webp" />
+    <link rel="preload" as="image" href="/logo-small.webp" fetchpriority="high" />
+    <meta name="theme-color" content="#11582a" />
+    <meta name="description" content="St. Peter's Boys Mumias Remedial Management Portal — remedial timetables, lesson attendance, fee payments and claims for staff and parents." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="St. Peter's Boys Mumias — Remedial Management" />
+    <meta property="og:description" content="Remedial timetables, lesson attendance, fee payments and claims for staff and parents." />
+    <meta property="og:image" content="/logo-small.webp" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="St. Peter's Boys Mumias — Remedial Management" />
+    <meta name="twitter:description" content="Remedial timetables, lesson attendance, fee payments and claims for staff and parents." />
+    <meta name="twitter:image" content="/logo-small.webp" />
+    <title>St. Peter's Boys Mumias — Remedial Management</title>
+    <!-- Static splash: paints immediately before JS/CSS load, then React
+         replaces #root with the identical BootLoader layout (no shift). -->
+    <style>
+      .splash {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #fafaf9;
+        color: #1c1917;
+        padding: 0 16px;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        text-align: center;
+      }
+      .splash-head { display: flex; flex-direction: column; align-items: center; margin-bottom: 24px; }
+      .splash img { width: 80px; height: 80px; object-fit: contain; margin-bottom: 12px; }
+      .splash h1 { font-size: 18px; font-weight: 700; color: #0d4621; margin: 0; }
+      .splash p { font-size: 12px; color: #78716c; margin: 4px 0 0; }
+      .splash-row { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #57534e; }
+      .splash-spin {
+        width: 16px; height: 16px; border-radius: 9999px; flex: none;
+        border: 2px solid #d7e8d9; border-top-color: #11582a;
+        animation: splash-rot 0.8s linear infinite;
+      }
+      @keyframes splash-rot { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body class="bg-surface text-stone-900 antialiased">
+    <div id="root">
+      <div class="splash">
+        <div class="splash-head">
+          <img src="/logo-small.webp" width="80" height="80" alt="St. Peter's Boys Mumias Crest" />
+          <h1>St. Peter's Boys Mumias</h1>
+          <p>Primary &amp; Junior School — Remedial Portal</p>
+        </div>
+        <div class="splash-row"><span class="splash-spin"></span><span>Loading school portal...</span></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

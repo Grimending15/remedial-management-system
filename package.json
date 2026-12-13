@@ -1,0 +1,24 @@
+{
+  "name": "remedial-management",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Full-stack Boys' School Remedial Management System (JS)",
+  "scripts": {
+    "dev": "concurrently -n \"SERVER,CLIENT\" -c \"cyan,magenta\" \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build": "npm run build --prefix client",
+    "db:migrate": "npm run db:migrate --prefix server",
+    "db:migrate:assignments": "npm run db:migrate:assignments --prefix server",
+    "db:migrate:lessons": "npm run db:migrate:lessons --prefix server",
+    "db:migrate:teacher-subject-streams": "npm run db:migrate:teacher-subject-streams --prefix server",
+    "db:migrate:class-subject-assignments": "npm run db:migrate:class-subject-assignments --prefix server",
+    "db:migrate:teacher-subject-terms": "npm run db:migrate:class-subject-assignments && npm run db:migrate:teacher-subject-terms --prefix server",
+    "db:migrate:manual-calendar": "npm run db:migrate:manual-calendar --prefix server",
+    "db:migrate:stream-timetable": "npm run db:migrate:lessons --prefix server && npm run db:migrate:teacher-subject-streams --prefix server && npm run db:migrate:stream-timetable --prefix server",
+    "db:migrate:class-timetable": "npm run db:migrate:stream-timetable && npm run db:migrate:class-timetable --prefix server && npm run db:migrate:teacher-subject-terms"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

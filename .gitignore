@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+client/dist/
+dist/
+
+# Environment & secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# Database backups
+server/backups/
+
+# Tooling / editor state
+.opencode/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

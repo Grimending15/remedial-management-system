@@ -1,0 +1,43 @@
+{
+  "name": "remedial-management-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Boys' school remedial attendance, fee, and progression management backend",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "db:migrate": "node src/database/migrations/addMustChangePassword.js",
+    "db:migrate:assignments": "node src/database/migrations/addUniqueStaffAssignments.js",
+    "db:migrate:parents": "node src/database/migrations/addParentManagementAndStaffNumber.js",
+    "db:migrate:learner-scope": "node src/database/migrations/addScopedLearnerManagement.js",
+    "db:migrate:class-teacher-year": "node src/database/migrations/makeClassTeacherAssignmentsYearSpecific.js",
+    "db:migrate:lessons": "node src/database/migrations/addLessonManagement.js",
+    "db:migrate:stream-timetable": "node src/database/migrations/addStreamScopedTimetable.js",
+    "db:migrate:class-timetable": "node src/database/migrations/makeClassScopedTimetable.js",
+    "db:migrate:teacher-subject-streams": "node src/database/migrations/addStreamScopedTeacherSubjects.js",
+    "db:migrate:class-subject-assignments": "node src/database/migrations/addClassScopedTeacherSubjects.js",
+    "db:migrate:teacher-subject-terms": "node src/database/migrations/addTermScopedTeacherSubjectAssignments.js",
+    "db:migrate:manual-calendar": "node src/database/migrations/addManualAcademicCalendarActivation.js",
+    "db:migrate:exited-status": "node src/database/migrations/addGenericExitedStatus.js",
+    "db:migrate:performance-indexes": "node src/database/migrations/addPerformanceIndexes.js",
+    "db:migrate:sunday-timetable": "node src/database/migrations/addSundayToTimetable.js",
+    "db:migrate:gender": "node src/database/migrations/addGenderToUsers.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "compression": "^1.8.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "mysql2": "^3.12.0",
+    "sequelize": "^6.37.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

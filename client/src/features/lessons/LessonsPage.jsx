@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock3, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api } from '../../lib/api';
-import { computeTermWeeks, formatDate, formatTime } from '../../lib/dateTime';
+import { computeTermWeeks, formatDate, formatTime, getSchoolTodayIso } from '../../lib/dateTime';
 import { DateInput, TimeInput } from '../../components/FormattedInputs';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../auth/useAuth';
 import { useSectionScope } from './SectionScopePicker';
 import { useModuleRoute } from '../dashboards/DashboardRouteContext';
+import { WeekNavigator } from './WeekNavigator';
 import { Modal } from '../../components/Modal';
 import { confirmAction } from '../../lib/notifications';
 
@@ -23,8 +24,7 @@ const DAYS = [
 const WEEKDAY_INDEX = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
 
 function localDate() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return getSchoolTodayIso();
 }
 
 function getDefaultScheduledDate(lesson, dayOfWeek, today, termStartDate, termEndDate) {
@@ -573,12 +573,26 @@ export function LessonsPage() {
     isUpcoming && isNextTerm;
   const canManage = hasPermission('lessons.manage') && user?.activeRole !== 'academic_chair' && (isCurrentPeriod || canPrepareNextTerm);
   const canRecordStatus = hasPermission('lessons.status.manage') && isCurrentPeriod;
-  const queryKey = ['lessons', selectedYearId, selectedTermId, selectedSectionId, date];
+  const termWeeks = useMemo(
+    () => computeTermWeeks(selectedTerm?.start_date, selectedTerm?.end_date),
+    [selectedTerm?.start_date, selectedTerm?.end_date]
+  );
+  const defaultWeekNumber = useMemo(() => {
+    const todayIso = getSchoolTodayIso();
+    return termWeeks.find((week) => todayIso >= week.weekStartDate && todayIso <= week.weekEndDate)?.weekNumber
+      || termWeeks[0]?.weekNumber
+      || 1;
+  }, [termWeeks]);
+  const [selectedWeek, setSelectedWeek] = useState(null);
+  const [selectedDay, setSelectedDay] = useState('');
+  const [lessonTimesOpen, setLessonTimesOpen] = useState(false);
+  const effectiveWeek = selectedWeek ? Number(selectedWeek) : Number(defaultWeekNumber);
+  const queryKey = ['lessons', 'timetable', selectedYearId, selectedTermId, selectedSectionId, effectiveWeek, user?.id, user?.activeRole];
 
   const timetableQuery = useQuery({
     queryKey,
-    queryFn: async () => (await api.get('/lessons')).data.data,
-    enabled: Boolean(selectedYearId && selectedTermId),
+    queryFn: async () => (await api.get('/lessons', { params: { weekNumber: effectiveWeek } })).data.data,
+    enabled: Boolean(selectedYearId && selectedTermId && effectiveWeek),
   });
   const referenceQuery = useQuery({
     queryKey: ['academics', 'reference', selectedYearId, selectedSectionId, user?.id, user?.activeRole],
@@ -625,26 +639,6 @@ export function LessonsPage() {
       queryClient.invalidateQueries({ queryKey: ['lessons'] });
     },
   });
-  const termWeeks = useMemo(
-    () => computeTermWeeks(selectedTerm?.start_date, selectedTerm?.end_date),
-    [selectedTerm?.start_date, selectedTerm?.end_date]
-  );
-  const defaultWeekNumber = useMemo(() => {
-    const now = new Date();
-    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    return termWeeks.find((week) => todayIso >= week.startDate && todayIso <= week.endDate)?.weekNumber
-      || termWeeks[0]?.weekNumber
-      || '';
-  }, [termWeeks]);
-  const [selectedWeek, setSelectedWeek] = useState('');
-  // Lessons are viewed per week: the user must pick a week card before the
-  // class list opens. The current week is preselected/highlighted by default.
-  const [weekConfirmed, setWeekConfirmed] = useState(false);
-  const [selectedDay, setSelectedDay] = useState('');
-  const [lessonTimesOpen, setLessonTimesOpen] = useState(false);
-  const effectiveWeek = selectedWeek === 'all'
-    ? 'all'
-    : (selectedWeek ? Number(selectedWeek) : (defaultWeekNumber === '' ? 'all' : Number(defaultWeekNumber)));
   const saveSession = useMutation({
     mutationFn: async ({ sessionId, ...payload }) =>
       sessionId
@@ -692,9 +686,9 @@ export function LessonsPage() {
     String(left.start_time).localeCompare(String(right.start_time))
   );
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const weekFilteredSessions = effectiveWeek === 'all'
-    ? sessions
-    : sessions.filter((session) => session.week_number == null || Number(session.week_number) === Number(effectiveWeek));
+  const weekFilteredSessions = sessions.filter(
+    (session) => session.week_number == null || Number(session.week_number) === Number(effectiveWeek)
+  );
   const filteredSessions = statusFilter === 'ALL'
     ? weekFilteredSessions
     : weekFilteredSessions.filter((session) => {
@@ -707,10 +701,9 @@ export function LessonsPage() {
         ? statuses.every((s) => !s)
         : statuses.includes(statusFilter);
     });
-  // Flow: choose class -> choose week -> choose day -> lessons for that day.
   const flowBypass = ['edit', 'delete', 'edit-lesson'].includes(action);
-  const showWeekList = Boolean(gradeLevelId) && !weekConfirmed && !flowBypass && !creating && termWeeks.length > 0;
-  const showDayList = Boolean(gradeLevelId) && weekConfirmed && !selectedDay && !flowBypass && !creating;
+  const showWeekList = false;
+  const showDayList = Boolean(gradeLevelId) && !selectedDay && !flowBypass && !creating;
   const dayFilteredSessions = selectedDay && !flowBypass
     ? filteredSessions.filter((session) => session.day_of_week === selectedDay)
     : filteredSessions;
@@ -773,21 +766,12 @@ export function LessonsPage() {
               className="rounded-md border border-stone-300 bg-white px-2 py-1.5 text-[11px] font-medium text-stone-700"
             >
               <option value="ALL">All lessons</option>
-              <option value="ATTENDED">Attended</option>
+              <option value="ATTENDED">Completed</option>
               <option value="MISSED">Missed</option>
-              <option value="MAKEUP">Make-up</option>
-              <option value="UNRECORDED">Not recorded</option>
+              <option value="MAKEUP">Rescheduled</option>
+              <option value="UNRECORDED">Scheduled</option>
             </select>
           </label>
-          {weekConfirmed && !creating && !sectionPickerOpen && (
-            <button
-              type="button"
-              onClick={() => { setWeekConfirmed(false); setSelectedDay(''); if (gradeLevelId) back(); }}
-              className="rounded-md border border-stone-300 bg-white px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-50"
-            >
-              Change week
-            </button>
-          )}
           {canManage && (
             <button type="button" disabled={referenceQuery.isLoading} onClick={() => {
               if (creating || sectionPickerOpen) return back();
@@ -798,6 +782,14 @@ export function LessonsPage() {
           )}
         </div>
       </header>
+
+      <WeekNavigator
+        termWeeks={termWeeks}
+        selectedWeek={effectiveWeek}
+        onSelectWeek={(weekNum) => setSelectedWeek(weekNum)}
+        termStartDate={selectedTerm?.start_date}
+        termEndDate={selectedTerm?.end_date}
+      />
 
       {canManage && canConfigureTimes && (
         <div>
@@ -907,7 +899,7 @@ export function LessonsPage() {
           canConfigureTimes={canConfigureTimes}
           prepTimes={prepTimes}
           termWeeks={termWeeks}
-          defaultWeekNumber={effectiveWeek === 'all' ? defaultWeekNumber : effectiveWeek}
+          defaultWeekNumber={effectiveWeek}
           onCancel={() => { back(); saveSession.reset(); }}
           onSubmit={(payload) => saveSession.mutate(payload)}
         />
@@ -924,7 +916,7 @@ export function LessonsPage() {
           canConfigureTimes={canConfigureTimes}
           prepTimes={prepTimes}
           termWeeks={termWeeks}
-          defaultWeekNumber={effectiveWeek === 'all' ? defaultWeekNumber : effectiveWeek}
+          defaultWeekNumber={effectiveWeek}
           onCancel={() => { back(); saveSession.reset(); }}
           onSubmit={(payload) => saveSession.mutate({ ...payload, sessionId: sessionBeingEdited.id })}
         />
@@ -949,7 +941,7 @@ export function LessonsPage() {
               {gradeOptions.map((grade) => {
                 const count = sessions.filter((session) => Number(session.grade_level_id) === Number(grade.id)).length;
                 return (
-                  <button key={grade.id} type="button" onClick={() => { setWeekConfirmed(false); setSelectedDay(''); goTo('class', grade.id); }} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-brand-tint">
+                  <button key={grade.id} type="button" onClick={() => { setSelectedDay(''); goTo('class', grade.id); }} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-brand-tint">
                     <span className="text-sm font-medium text-stone-900">{grade.name}</span>
                     <span className="text-xs tabular-nums text-stone-500">{count} {count === 1 ? 'lesson' : 'lessons'}</span>
                   </button>
@@ -960,33 +952,11 @@ export function LessonsPage() {
             <p className="p-6 text-center text-xs text-stone-500">No lessons are available for your permitted scope.</p>
           )}
         </section>
-      ) : showWeekList ? (
-        <section className="overflow-hidden rounded-lg border border-stone-200 bg-white">
-          <div className="flex items-center justify-between gap-2 border-b border-stone-100 bg-stone-50 px-4 py-3">
-            <h3 className="text-xs font-semibold text-stone-800">Choose a week</h3>
-            <button type="button" onClick={() => back()} className="text-[11px] font-medium text-brand-dark hover:underline">Change class</button>
-          </div>
-          <div className="divide-y divide-stone-100">
-            {termWeeks.map((week) => {
-              const isCurrent = defaultWeekNumber !== '' && week.weekNumber === Number(defaultWeekNumber);
-              const count = sessions.filter((session) => Number(session.grade_level_id) === Number(gradeLevelId) && (session.week_number == null || Number(session.week_number) === week.weekNumber)).length;
-              return (
-                <button key={week.weekNumber} type="button" aria-pressed={isCurrent} onClick={() => { setSelectedWeek(String(week.weekNumber)); setWeekConfirmed(true); setSelectedDay(''); }} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-brand-tint">
-                  <span className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-stone-900">Week {week.weekNumber}</span>
-                    {isCurrent && <span className="rounded-full bg-brand-primary px-2 py-0.5 text-[10px] font-semibold text-white">Current week</span>}
-                  </span>
-                  <span className="text-xs tabular-nums text-stone-500">{formatDate(week.startDate)} – {formatDate(week.endDate)} · {count} {count === 1 ? 'lesson' : 'lessons'}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
       ) : showDayList ? (
         <section className="overflow-hidden rounded-lg border border-stone-200 bg-white">
           <div className="flex items-center justify-between gap-2 border-b border-stone-100 bg-stone-50 px-4 py-3">
-            <h3 className="text-xs font-semibold text-stone-800">Choose a day{effectiveWeek !== 'all' && effectiveWeek != null ? ` · Week ${effectiveWeek}` : ''}</h3>
-            <button type="button" onClick={() => { setWeekConfirmed(false); setSelectedDay(''); }} className="text-[11px] font-medium text-brand-dark hover:underline">Change week</button>
+            <h3 className="text-xs font-semibold text-stone-800">Choose a day · Week {effectiveWeek}</h3>
+            <button type="button" onClick={() => back()} className="text-[11px] font-medium text-brand-dark hover:underline">Change class</button>
           </div>
           <div className="divide-y divide-stone-100">
             {DAYS.filter(([code]) => code !== 'SUN').map(([code, label]) => {
@@ -1008,11 +978,10 @@ export function LessonsPage() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-600">
             <span className="font-medium text-stone-800">{gradeOptions.find((grade) => Number(grade.id) === Number(gradeLevelId))?.name || ''}</span>
-            {effectiveWeek !== 'all' && effectiveWeek != null && <span>· Week {effectiveWeek}</span>}
+            <span>· Week {effectiveWeek}</span>
             {selectedDay && <span>· {DAYS.find(([code]) => code === selectedDay)?.[1]}</span>}
             {selectedDay && <button type="button" onClick={() => setSelectedDay('')} className="font-medium text-brand-dark hover:underline">Change day</button>}
-            <button type="button" onClick={() => { setWeekConfirmed(false); setSelectedDay(''); }} className="font-medium text-brand-dark hover:underline">Change week</button>
-            <button type="button" onClick={() => { back(); setWeekConfirmed(false); setSelectedDay(''); }} className="font-medium text-brand-dark hover:underline">Change class</button>
+            <button type="button" onClick={() => { back(); setSelectedDay(''); }} className="font-medium text-brand-dark hover:underline">Change class</button>
           </div>
           {dayFilteredSessions.map((session) => (
             <article key={session.id} className="overflow-hidden rounded-lg border border-stone-200 bg-white">
@@ -1054,6 +1023,14 @@ export function LessonsPage() {
                   )}
                 </div>
               </header>
+
+      <WeekNavigator
+        termWeeks={termWeeks}
+        selectedWeek={effectiveWeek}
+        onSelectWeek={(weekNum) => setSelectedWeek(weekNum)}
+        termStartDate={selectedTerm?.start_date}
+        termEndDate={selectedTerm?.end_date}
+      />
               <div className="space-y-2 p-3">
                 {(session.lessons || []).filter((lesson) => !lesson.lesson_template_id).map((lesson) => (
                   <div key={lesson.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-brand-200 bg-brand-tint px-3 py-2">
@@ -1102,6 +1079,14 @@ export function LessonsPage() {
                         </div>
                       )}
                     </header>
+
+      <WeekNavigator
+        termWeeks={termWeeks}
+        selectedWeek={effectiveWeek}
+        onSelectWeek={(weekNum) => setSelectedWeek(weekNum)}
+        termStartDate={selectedTerm?.start_date}
+        termEndDate={selectedTerm?.end_date}
+      />
                     {action === 'edit-lesson' && Number(id) === Number(plan.id) && canManage && (
                       <div className="p-2">
                         <LessonPlanForm

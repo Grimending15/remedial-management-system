@@ -20,6 +20,7 @@ const {
   User,
 } = require('../../database/models');
 const { AppError } = require('../../shared/middleware/errorHandler');
+const analyticsService = require('../analytics/analyticsService');
 
 async function getDashboardData(req, res, next) {
   try {
@@ -650,6 +651,45 @@ async function getDashboardData(req, res, next) {
         .sort((a, b) => a.fullName.localeCompare(b.fullName));
     }
 
+    // Headline metrics shared with the Analytics page (single source of
+    // truth in analyticsService; scoped with this dashboard's wheres).
+    const statusSlotWhere = {
+      academic_year_id: academicYearId,
+      term_id: termId,
+      ...attendanceSlotWhere,
+    };
+    const sharedScopes = { enrollmentWhere, attendanceWhere, paymentWhere, feeWhere, attendanceSlotWhere, statusSlotWhere };
+    const [activeStudentsCount, feeMapForStats] = await Promise.all([
+      analyticsService.activeStudentCount(sharedScopes, canViewLearnerData, req.user.activeRole),
+      analyticsService.feeMap(sharedScopes, canViewFees),
+    ]);
+    const expectedCollectedKes = canViewFees
+      ? await analyticsService.expectedKes(sharedScopes, feeMapForStats, canViewFees)
+      : 0;
+    const todayAttendance = canViewAttendance && req.temporalContext.today
+      ? await analyticsService.teacherAttendanceTotals(
+        { ...sharedScopes, statusRecordWhere: { scheduled_date: req.temporalContext.today } },
+        true,
+      )
+      : null;
+    let totalStaffCount = null;
+    if (req.user.userType === 'STAFF' || req.user.user_type === 'STAFF') {
+      const { UserSection } = require('../../database/models');
+      totalStaffCount = await User.count({
+        where: { user_type: 'STAFF', is_active: true },
+        include: scope?.isUnrestricted
+          ? []
+          : [{
+            model: UserSection,
+            as: 'userSections',
+            where: { section_id: { [Op.in]: (scope?.sectionIds || []).map(Number).filter((id) => id > 0).length ? scope.sectionIds : [-1] } },
+            attributes: [],
+            required: true,
+          }],
+        distinct: true,
+      });
+    }
+
     return res.json({
       success: true,
       data: {
@@ -663,7 +703,10 @@ async function getDashboardData(req, res, next) {
           attendanceRecordsCount,
           presentCount,
           absentCount,
-          ...(canViewFees ? { totalCollectedKes, paymentsCount } : {}),
+          ...(canViewLearnerData ? { activeStudentsCount } : {}),
+          ...(totalStaffCount != null ? { totalStaffCount } : {}),
+          ...(canViewAttendance && todayAttendance ? { todayAttendance } : {}),
+          ...(canViewFees ? { totalCollectedKes, paymentsCount, expectedCollectedKes, outstandingKes: Math.max(expectedCollectedKes - (totalCollectedKes || 0), 0) } : {}),
         },
         attendanceAnalytics,
         weeklyAttendance,

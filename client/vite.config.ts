@@ -10,6 +10,7 @@ export default defineConfig({
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           'query-vendor': ['@tanstack/react-query', 'axios'],
           'ui-vendor': ['lucide-react', 'react-toastify'],
+          'chart-vendor': ['chart.js', 'react-chartjs-2'],
         },
       },
     },

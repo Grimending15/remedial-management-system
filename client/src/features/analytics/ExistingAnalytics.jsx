@@ -16,7 +16,7 @@ export function ExistingAnalyticsSections({ dashboardData, user, hasPermission }
         <p className="mt-0.5 text-xs text-stone-500">Full breakdowns from your dashboard data for the selected period.</p>
       </div>
 
-      {hasPermission('attendance.view') && activeRole !== 'remedial_clerk' && (
+      {hasPermission('attendance.view') && activeRole !== 'remedial_clerk' && activeRole !== 'panel_head' && (
         <>
           <WeeklyAttendanceCard data={dashboardData?.weeklyAttendance} />
           <AttendanceDrilldown data={dashboardData?.attendanceAnalytics?.byStream || []} />

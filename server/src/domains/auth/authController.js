@@ -90,7 +90,8 @@ async function me(req, res, next) {
 }
 
 async function logout(_req, res) {
-  res.clearCookie('refresh_token', { path: '/api/auth' });
+  const { maxAge: _omit, ...clearOpts } = refreshCookieOptions(false);
+  res.clearCookie('refresh_token', clearOpts);
   return res.json({ success: true, message: 'Logged out successfully' });
 }
 

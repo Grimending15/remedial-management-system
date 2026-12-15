@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { api, setAccessToken } from '../../lib/api';
+import { api, setAccessToken, setTemporalHeaders } from '../../lib/api';
 import { queryKeys } from '../../lib/queryClient';
 
 export function getDashboardPathForUser(user) {
@@ -91,12 +91,13 @@ export function useAuth() {
     },
     onSuccess: ({ accessToken, user }) => {
       setAccessToken(accessToken);
-      // Remove all data queries scoped to this user to clear stale role cache
-      // Query keys end with userId: ['module', ..., userId]
+      // Clear stale temporal section header so the new role resolves its own section scope.
+      setTemporalHeaders({ sectionId: null });
+      // Remove all role-scoped and data queries so no data from the previous role survives.
       qc.removeQueries({
         predicate: (query) => {
           const key = query.queryKey;
-          return Array.isArray(key) && key[key.length - 1] === user.id && key[0] !== 'auth' && key[0] !== 'academic-calendar';
+          return Array.isArray(key) && key[0] !== 'auth' && key[0] !== 'academic-calendar';
         },
       });
       // Preserve authMe in cache with updated user data

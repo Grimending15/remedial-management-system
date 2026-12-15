@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Download,FileSpreadsheet,FileText,Printer } from 'lucide-react';
+import { confirmAction } from './notifications';
 
 // Branded report downloads for list pages. "Download" always saves a file
 // (Excel .xls or a real PDF generated with jsPDF) — it never opens a print
@@ -32,15 +33,15 @@ function reportHtml({ title, columns, rows, schoolName, logoUrl }) {
     .join('');
   return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title><style>
     body{font-family:Arial,sans-serif;color:#1c1917;margin:16px}
-    .brand{display:flex;align-items:center;gap:12px;border-bottom:3px solid #11582a;padding-bottom:10px;margin-bottom:14px}
-    .brand img{width:48px;height:48px;object-fit:contain}
-    .school{font-size:18px;font-weight:700;color:#0d4621}
-    .sub{font-size:11px;color:#78716c}
-    .module{font-size:14px;font-weight:700;margin:4px 0 2px}
-    .gen{font-size:10px;color:#78716c;margin-bottom:10px}
-    table{border-collapse:collapse;width:100%}
-    th,td{border:1px solid #d6d3d1;padding:5px 8px;font-size:11px}
-    th{background:#11582a;color:#fff;text-align:left}
+    .brand{text-align:center;border-bottom:3px solid #11582a;padding-bottom:12px;margin-bottom:14px}
+    .brand img{display:block;margin:0 auto 8px;width:52px;height:52px;object-fit:contain}
+    .school{font-size:18px;font-weight:700;color:#0d4621;text-align:center}
+    .sub{font-size:11px;color:#78716c;text-align:center}
+    .module{font-size:14px;font-weight:700;margin:4px 0 2px;text-align:center}
+    .gen{font-size:10px;color:#78716c;margin-bottom:10px;text-align:center}
+    table{border-collapse:collapse;width:100%;table-layout:auto}
+    th,td{border:1px solid #e7e5e4;padding:5px 8px;font-size:11px;vertical-align:top;word-break:break-word}
+    th{background:#11582a;color:#fff;text-align:center}
     tr.alt td{background:#f4f5fa}
     @media print{body{margin:10mm}}
   </style></head><body>
@@ -114,45 +115,65 @@ export async function downloadPdf({ title, columns, rows, filename, schoolName =
   const contentWidth = pageWidth - margin * 2;
 
   const logo = await loadLogoDataUrl();
+  const centerX = pageWidth / 2;
   let y = margin;
   if (logo) {
-    doc.addImage(logo, 'PNG', margin, y, 14, 14);
+    doc.addImage(logo, 'PNG', centerX - 7, y, 14, 14);
+    y += 16;
   }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(13, 70, 33);
-  doc.text(schoolName, margin + (logo ? 17 : 0), y + 5.5);
+  doc.text(schoolName, centerX, y + 4, { align: 'center' });
+  y += 8;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(120, 113, 108);
-  doc.text(SCHOOL_SUBTITLE, margin + (logo ? 17 : 0), y + 10.5);
-  y += logo ? 17 : 13;
+  doc.text(SCHOOL_SUBTITLE, centerX, y + 3, { align: 'center' });
+  y += 8;
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(28, 25, 23);
-  doc.text(String(title), margin, y + 4);
-  y += 8.5;
+  doc.text(String(title), centerX, y + 3, { align: 'center', maxWidth: contentWidth });
+  y += 8;
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(120, 113, 108);
-  doc.text(generatedLine(), margin, y);
-  y += 3;
+  doc.text(truncateToWidth(doc, generatedLine(), contentWidth), centerX, y, { align: 'center' });
+  y += 3.5;
   doc.setDrawColor(17, 88, 42);
   doc.setLineWidth(0.7);
   doc.line(margin, y, pageWidth - margin, y);
   y += 5;
 
-  const colWidth = contentWidth / columns.length;
+  // Column widths weighted by header/content length so long values get
+  // room and short columns stay compact — nothing overlaps or clips early.
+  doc.setFontSize(8.5);
+  const weights = columns.map((c) => {
+    let maxLen = String(c.label || '').length;
+    rows.slice(0, 80).forEach((row) => {
+      maxLen = Math.max(maxLen, String(cellValue(c, row) ?? '').length);
+    });
+    return Math.max(6, Math.min(maxLen, 36));
+  });
+  const totalWeight = weights.reduce((s, w) => s + w, 0) || 1;
+  const colWidths = weights.map((w) => (contentWidth * w) / totalWeight);
+  const colX = [];
+  {
+    let acc = margin;
+    colWidths.forEach((w) => { colX.push(acc); acc += w; });
+  }
+  const ROW_H = 6.8;
   const drawHeader = () => {
     doc.setFillColor(17, 88, 42);
-    doc.rect(margin, y - 4.2, contentWidth, 7, 'F');
+    doc.rect(margin, y - 4.4, contentWidth, 7.2, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(255, 255, 255);
     columns.forEach((c, i) => {
-      doc.text(truncateToWidth(doc, c.label, colWidth - 3), margin + i * colWidth + 1.5, y + 0.8);
+      doc.text(truncateToWidth(doc, c.label, colWidths[i] - 3), colX[i] + 1.5, y + 0.8, { maxWidth: colWidths[i] - 3 });
     });
-    y += 3.4;
+    y += 2.8;
   };
   drawHeader();
   doc.setFont('helvetica', 'normal');
@@ -165,15 +186,21 @@ export async function downloadPdf({ title, columns, rows, filename, schoolName =
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
     }
+    const rowTop = y - 4.4;
     if (rowIndex % 2 === 1) {
       doc.setFillColor(244, 245, 250);
-      doc.rect(margin, y - 4.2, contentWidth, 6.4, 'F');
+      doc.rect(margin, rowTop, contentWidth, ROW_H, 'F');
     }
+    doc.setDrawColor(231, 229, 228);
+    doc.setLineWidth(0.25);
+    columns.forEach((_c, i) => {
+      doc.rect(colX[i], rowTop, colWidths[i], ROW_H, 'S');
+    });
     doc.setTextColor(41, 37, 36);
     columns.forEach((c, i) => {
-      doc.text(truncateToWidth(doc, cellValue(c, row), colWidth - 3), margin + i * colWidth + 1.5, y + 0.8);
+      doc.text(truncateToWidth(doc, cellValue(c, row), colWidths[i] - 3), colX[i] + 1.5, y + 0.8, { maxWidth: colWidths[i] - 3 });
     });
-    y += 6.4;
+    y += ROW_H;
   });
 
   const pageCount = doc.getNumberOfPages();
@@ -211,10 +238,30 @@ export function DownloadButtons({ title, columns, rows, filename, schoolName = S
       </button>
       {open && (
         <span className="absolute right-0 top-[calc(100%+4px)] z-50 block w-44 overflow-hidden rounded-lg border border-stone-200 bg-white py-1 shadow-lg shadow-stone-900/5" role="menu">
-          <button type="button" className={itemClass} onClick={() => { setOpen(false); downloadPdf({ title, columns, rows, filename, schoolName }); }}>
+          <button type="button" className={itemClass} onClick={async () => {
+            setOpen(false);
+            const confirmed = await confirmAction({
+              title: `Download ${title}?`,
+              text: `${rows.length} record${rows.length === 1 ? '' : 's'} will be downloaded as a PDF file.`,
+              confirmText: 'Download',
+              cancelText: 'Cancel',
+              danger: false,
+            });
+            if (confirmed) downloadPdf({ title, columns, rows, filename, schoolName });
+          }}>
             <FileText className="h-3.5 w-3.5 text-brand-primary" /> Download PDF
           </button>
-          <button type="button" className={itemClass} onClick={() => { setOpen(false); downloadExcel({ title, columns, rows, filename, schoolName }); }}>
+          <button type="button" className={itemClass} onClick={async () => {
+            setOpen(false);
+            const confirmed = await confirmAction({
+              title: `Download ${title}?`,
+              text: `${rows.length} record${rows.length === 1 ? '' : 's'} will be downloaded as an Excel file.`,
+              confirmText: 'Download',
+              cancelText: 'Cancel',
+              danger: false,
+            });
+            if (confirmed) downloadExcel({ title, columns, rows, filename, schoolName });
+          }}>
             <FileSpreadsheet className="h-3.5 w-3.5 text-brand-primary" /> Download Excel
           </button>
           <button type="button" className={itemClass} onClick={() => { setOpen(false); printReport({ title, columns, rows, schoolName }); }}>

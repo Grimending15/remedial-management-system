@@ -27,6 +27,94 @@ const { removeTimetableHistory } = require('./timetableCleanup');
 const DAYS = new Set(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']);
 const LESSON_NAMES = ['Morning Preps', 'Evening Preps'];
 const STATUSES = new Set(['ATTENDED', 'MISSED', 'MAKEUP']);
+const SCHOOL_TIME_ZONE = 'Africa/Nairobi';
+
+function getSchoolTodayIso() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: SCHOOL_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function computeTermWeeksServer(startDate, endDate) {
+  const parse = (value) => {
+    const match = String(value || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  };
+  const format = (d) => d.toISOString().slice(0, 10);
+  const start = parse(startDate);
+  const end = parse(endDate);
+  if (!start || !end || end < start) return [];
+  const firstSunday = new Date(start);
+  firstSunday.setUTCDate(start.getUTCDate() - start.getUTCDay());
+  const weeks = [];
+  let weekNumber = 1;
+  for (let cursor = new Date(firstSunday); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 7)) {
+    const weekEnd = new Date(cursor);
+    weekEnd.setUTCDate(cursor.getUTCDate() + 6);
+    const clippedStart = cursor < start ? start : cursor;
+    const clippedEnd = weekEnd > end ? end : weekEnd;
+    weeks.push({
+      weekNumber,
+      startDate: format(clippedStart),
+      endDate: format(clippedEnd),
+      weekStartDate: format(cursor),
+      weekEndDate: format(weekEnd),
+    });
+    weekNumber += 1;
+  }
+  return weeks;
+}
+
+function resolveWeekScope({ termStartDate, termEndDate, weekNumberParam, dateParam }) {
+  const todayIso = getSchoolTodayIso();
+  const weeks = computeTermWeeksServer(termStartDate, termEndDate);
+  if (weeks.length > 0) {
+    if (weekNumberParam !== undefined && weekNumberParam !== null && weekNumberParam !== '') {
+      const requested = Number(weekNumberParam);
+      if (!Number.isInteger(requested) || requested < 1) {
+        throw new AppError('Enter a valid week number', 400, 'INVALID_WEEK');
+      }
+      const matched = weeks.find((w) => w.weekNumber === requested);
+      if (matched) {
+        return { ...matched, totalWeeks: weeks.length };
+      }
+      const clamped = requested > weeks.length ? weeks[weeks.length - 1] : weeks[0];
+      return { ...clamped, totalWeeks: weeks.length };
+    }
+    const targetIso = dateParam || todayIso;
+    const byDate = weeks.find((w) => targetIso >= w.weekStartDate && targetIso <= w.weekEndDate);
+    if (byDate) {
+      return { ...byDate, totalWeeks: weeks.length };
+    }
+    const fallback = targetIso < weeks[0].weekStartDate ? weeks[0] : weeks[weeks.length - 1];
+    return { ...fallback, totalWeeks: weeks.length };
+  }
+  const anchorIso = dateParam || todayIso;
+  const match = String(anchorIso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const anchorDate = match
+    ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+    : new Date();
+  const sun = new Date(anchorDate);
+  sun.setUTCDate(anchorDate.getUTCDate() - anchorDate.getUTCDay());
+  const sat = new Date(sun);
+  sat.setUTCDate(sun.getUTCDate() + 6);
+  const startIso = sun.toISOString().slice(0, 10);
+  const endIso = sat.toISOString().slice(0, 10);
+  return {
+    weekNumber: weekNumberParam ? Number(weekNumberParam) || 1 : 1,
+    startDate: startIso,
+    endDate: endIso,
+    weekStartDate: startIso,
+    weekEndDate: endIso,
+    totalWeeks: 1,
+  };
+}
 
 function validId(value, label) {
   const id = Number(value);
@@ -367,9 +455,27 @@ async function listTimetable(req, res, next) {
       lessonWhere.stream_id = { [Op.in]: parentScope.streamIds.length ? parentScope.streamIds : [-1] };
     }
     const visibleStreamIds = parentScope ? parentScope.streamIds : req.authScope?.streamIds;
-    const date = req.query.date ? String(req.query.date) : new Date().toISOString().slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const dateParam = req.query.date ? String(req.query.date).slice(0, 10) : null;
+    if (dateParam && !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
       throw new AppError('Enter a valid lesson date', 400, 'INVALID_DATE');
+    }
+    const termRow = await Term.findByPk(termId, {
+      attributes: ['id', 'start_date', 'end_date', 'name'],
+      raw: true,
+    });
+    const weekScope = resolveWeekScope({
+      termStartDate: termRow?.start_date,
+      termEndDate: termRow?.end_date,
+      weekNumberParam: req.query.weekNumber,
+      dateParam,
+    });
+    const date = dateParam || getSchoolTodayIso();
+
+    if (weekScope?.weekNumber) {
+      sessionWhere[Op.or] = [
+        { week_number: null },
+        { week_number: weekScope.weekNumber },
+      ];
     }
     const sessions = await TimetableSession.findAll({
       where: sessionWhere,
@@ -412,9 +518,15 @@ async function listTimetable(req, res, next) {
     );
     const statusRecordsBySlot = new Map();
     if (timetableSlotIds.length) {
+      const statusWhere = { timetable_slot_id: { [Op.in]: timetableSlotIds } };
+      if (weekScope?.weekStartDate && weekScope?.weekEndDate) {
+        statusWhere.scheduled_date = {
+          [Op.between]: [weekScope.weekStartDate, weekScope.weekEndDate],
+        };
+      }
       const statusRecords = await LessonStatusRecord.findAll({
-        where: { timetable_slot_id: { [Op.in]: timetableSlotIds } },
-        attributes: ['id', 'timetable_slot_id', 'scheduled_date', 'status', 'makeup_for_id', 'recorded_by'],
+        where: statusWhere,
+        attributes: ['id', 'timetable_slot_id', 'scheduled_date', 'status', 'makeup_for_id', 'recorded_by', 'notes'],
         order: [['scheduled_date', 'DESC'], ['id', 'DESC']],
       });
       statusRecords.forEach((record) => {
@@ -518,7 +630,7 @@ async function listTimetable(req, res, next) {
     }
     return res.json({
       success: true,
-      data: { date, sessions },
+      data: { date, week: weekScope, sessions },
     });
   } catch (error) {
     return next(error);

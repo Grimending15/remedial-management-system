@@ -26,10 +26,12 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { ChartCard, LineGraph } from './AnalyticsCharts';
 import { formatDateTime, formatTime } from '../../lib/dateTime';
 import { queryKeys } from '../../lib/queryClient';
 import { useAppContext } from '../../context/AppContext';
 import { getDashboardPathForUser, useAuth } from '../auth/useAuth';
+import { usePermissions } from '../auth/permissions';
 import { RoleSwitchPill } from '../auth/RoleSwitchPill';
 import { SectionSwitcher } from '../auth/SectionSwitcher';
 import { TermYearSwitcher } from '../academic-calendar/TermYearSwitcher';
@@ -207,7 +209,8 @@ const ClerkClassesPage = lazy(() => import('../remedial/ClerkClassesPage').then(
 })));
 
 export function DashboardShell({ title, subtitle, children, showLearnersPanel = true }) {
-  const { user, logout, hasPermission } = useAuth();
+  const { user, logout } = useAuth();
+  const { hasPermission, hasAnyPermission } = usePermissions();
   const { selectedYearId, selectedTermId, selectedSectionId, sections, selectSection, academicYears, selectYearAndTerm } = useAppContext();
   const navigate = useNavigate();
   const location = useLocation();
@@ -302,14 +305,35 @@ export function DashboardShell({ title, subtitle, children, showLearnersPanel = 
     'Dashboard data could not be loaded.';
   const isAdminOrSuper = user.activeRole === 'superadmin' || user.activeRole === 'admin';
   const isPanelHead = user.activeRole === 'panel_head';
-  const useAnalyticsOverview = ['admin', 'superadmin', 'academic_chair', 'class_teacher', 'teacher', 'remedial_clerk'].includes(user.activeRole);
+  const useAnalyticsOverview = ['admin', 'superadmin', 'academic_chair', 'class_teacher', 'teacher', 'remedial_clerk', 'panel_head'].includes(user.activeRole);
+  // Shared with the Analytics page (same query key for the default filters),
+  // so summary trends here reuse the page's cached calculation.
+  const overviewTrendsQuery = useQuery({
+    queryKey: ['analytics', 'overview', selectedYearId, selectedTermId, selectedSectionId, '', '', '', '', '', '', '', '', user?.id],
+    queryFn: async () => (await api.get('/analytics/overview', {
+      params: {
+        ...(selectedYearId ? { academicYearId: selectedYearId } : {}),
+        ...(selectedTermId ? { termId: selectedTermId } : {}),
+      },
+    })).data.data,
+    enabled: Boolean(user && hasSelectedPeriod && useAnalyticsOverview),
+    placeholderData: (previousData) => previousData,
+  });
+  const overviewTrends = overviewTrendsQuery.data;
   const canViewAcademicDirectories = ['superadmin', 'admin', 'academic_chair', 'class_teacher', 'panel_head'].includes(user.activeRole);
   const navGroups = [
     {
       label: null,
       items: [
         { id: 'overview', label: 'Overview', icon: LayoutDashboard, visible: true },
-        { id: 'analytics', label: 'Analytics', icon: TrendingUp, visible: true },
+        {
+          id: 'analytics',
+          label: 'Analytics',
+          icon: TrendingUp,
+          visible:
+            isAdminOrSuper ||
+            hasAnyPermission(['learners.view', 'fees.view', 'timetable.view', 'lessons.status.manage']),
+        },
         {
           id: 'calendar',
           label: 'Academic Years & Terms',
@@ -326,7 +350,7 @@ export function DashboardShell({ title, subtitle, children, showLearnersPanel = 
           id: 'subjects',
           label: 'Subjects',
           icon: BookOpen,
-          visible: user.activeRole !== 'panel_head' && (canViewAcademicDirectories || user.activeRole === 'teacher') && hasPermission('timetable.view'),
+          visible: user.activeRole !== 'panel_head' && (canViewAcademicDirectories || user.activeRole === 'teacher') && (hasPermission('timetable.view') || user.activeRole === 'academic_chair'),
         },
         {
           id: 'teachers',
@@ -773,6 +797,46 @@ export function DashboardShell({ title, subtitle, children, showLearnersPanel = 
                     color="text-stone-900"
                   />
                 )}
+                {stats?.activeStudentsCount != null && (
+                  <StatCard
+                    label="Active students"
+                    icon={<GraduationCap className="w-4 h-4 text-brand-primary" />}
+                    value={dashboardQuery.isLoading ? null : stats?.activeStudentsCount}
+                    loading={dashboardQuery.isLoading}
+                    format={(v) => String(v ?? 0)}
+                    color="text-stone-900"
+                  />
+                )}
+                {stats?.totalStaffCount != null && (
+                  <StatCard
+                    label="Total staff"
+                    icon={<UserCheck className="w-4 h-4 text-brand-primary" />}
+                    value={dashboardQuery.isLoading ? null : stats?.totalStaffCount}
+                    loading={dashboardQuery.isLoading}
+                    format={(v) => String(v ?? 0)}
+                    color="text-stone-900"
+                  />
+                )}
+                {stats?.todayAttendance && user.activeRole !== 'remedial_clerk' && (
+                  <StatCard
+                    label="Today's attendance"
+                    icon={<CheckCircle2 className="w-4 h-4 text-brand-primary" />}
+                    value={dashboardQuery.isLoading ? null : stats?.todayAttendance}
+                    loading={dashboardQuery.isLoading}
+                    format={(v) => (v?.rate == null ? '—' : `${v.rate}%`)}
+                    color="text-stone-900"
+                  />
+                )}
+                {stats?.outstandingKes != null && (
+                  <StatCard
+                    label="Outstanding fees"
+                    icon={<CreditCard className="w-4 h-4 text-brand-primary" />}
+                    value={dashboardQuery.isLoading ? null : stats?.outstandingKes}
+                    loading={dashboardQuery.isLoading}
+                    format={(v) => `KES ${(v ?? 0).toLocaleString()}`}
+                    color="text-stone-900"
+                  />
+                )}
                 {user.activeRole !== 'remedial_clerk' && user.activeRole !== 'teacher' && (
                   <StatCard
                     label="Teachers"
@@ -834,6 +898,26 @@ export function DashboardShell({ title, subtitle, children, showLearnersPanel = 
                   </>
                 )}
               </section>
+
+              {(overviewTrends?.enrollment?.byTerm?.length > 0 || overviewTrends?.trend?.weeks?.some((w) => w.attendanceRate != null) || overviewTrends?.trend?.weeks?.some((w) => w.collectedKes > 0)) && (
+                <section className="grid gap-3 lg:grid-cols-3" aria-label="Summary trends">
+                  {overviewTrends?.enrollment?.byTerm?.length > 0 && (
+                    <ChartCard title="Enrollment by term" subtitle="Distinct enrolled students per term this year">
+                      <LineGraph rows={(overviewTrends.enrollment.byTerm || []).map((r) => ({ label: r.name, value: r.students, display: String(r.students) }))} valueLabel="Enrolled students" suffix="" />
+                    </ChartCard>
+                  )}
+                  {overviewTrends?.visibility?.attendance && overviewTrends?.trend?.weeks?.some((w) => w.attendanceRate != null) && (
+                    <ChartCard title="Teacher attendance trend" subtitle="Weekly teacher lesson delivery rate this term">
+                      <LineGraph rows={(overviewTrends.trend.weeks || []).filter((w) => w.attendanceRate != null).map((w) => ({ label: `W${w.week}`, value: w.attendanceRate, display: `${w.attendanceRate}%`, sub: `${w.lessons} lessons` }))} valueLabel="Teacher attendance rate" />
+                    </ChartCard>
+                  )}
+                  {overviewTrends?.trend?.weeks?.some((w) => w.collectedKes > 0) && (
+                    <ChartCard title="Fee collection trend" subtitle="Weekly remedial fees collected this term">
+                      <LineGraph rows={(overviewTrends.trend.weeks || []).map((w) => ({ label: `W${w.week}`, value: w.collectedKes, display: `KES ${Number(w.collectedKes).toLocaleString()}`, shortDisplay: Number(w.collectedKes) >= 1000 ? `${Math.round(Number(w.collectedKes) / 1000)}k` : String(Number(w.collectedKes || 0)) }))} valueLabel="Collected KES" suffix="" />
+                    </ChartCard>
+                  )}
+                </section>
+              )}
 
               <section className="flex flex-col gap-3 rounded-2xl border border-brand-100 bg-brand-tint p-4 sm:flex-row sm:items-center sm:justify-between" aria-label="Detailed analytics">
                 <div>
@@ -1151,8 +1235,8 @@ export function DashboardShell({ title, subtitle, children, showLearnersPanel = 
             />
           )}
           {activeTab === 'academics' && isAdminOrSuper && <SchoolManagementPage section="academics" />}
-          {activeTab === 'subjects' && canViewAcademicDirectories && (
-            <SchoolManagementPage section="subjects" readOnly={!isAdminOrSuper && !['teacher', 'class_teacher', 'academic_chair'].includes(user.activeRole)} />
+          {activeTab === 'subjects' && (canViewAcademicDirectories || user.activeRole === 'teacher') && hasPermission('timetable.view') && (
+            <SchoolManagementPage section="subjects" readOnly={!hasPermission('academics.manage')} />
           )}
           {activeTab === 'roles' && isAdminOrSuper && <RolesPage />}
           {activeTab === 'permissions' && isAdminOrSuper && <PermissionsPage />}

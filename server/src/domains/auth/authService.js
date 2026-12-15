@@ -21,7 +21,7 @@ const {
   signRefreshToken,
   verifyRefreshToken,
 } = require('../../shared/utils/jwt');
-const { resolveUserAuthContext } = require('../../shared/middleware/authorize');
+const { resolveUserAuthContext, invalidateAuthContextCache } = require('../../shared/middleware/authorize');
 const { normalizePhone } = require('../../shared/utils/phone');
 const { verifyLoginPassword } = require('./verifyLoginPassword');
 
@@ -271,6 +271,7 @@ async function switchRole(userId, targetRoleSlug) {
     throw new AppError('User not found or inactive', 404, 'USER_NOT_FOUND');
   }
 
+  invalidateAuthContextCache(userId);
   return buildAuthPayload(user, targetRoleSlug);
 }
 

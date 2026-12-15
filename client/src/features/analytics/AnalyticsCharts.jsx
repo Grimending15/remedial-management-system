@@ -68,7 +68,7 @@ function pctTooltip() {
   };
 }
 
-export function AnalyticsDoughnut({ title, rows, centerValue, centerLabel }) {
+export function AnalyticsDoughnut({ title, rows, centerValue, centerLabel, onItemClick, tall = false }) {
   const data = useMemo(() => ({
     labels: rows.map((r) => r.label),
     datasets: [{
@@ -83,24 +83,60 @@ export function AnalyticsDoughnut({ title, rows, centerValue, centerLabel }) {
     responsive: true,
     maintainAspectRatio: false,
     cutout: '62%',
+    onHover: onItemClick
+      ? (event, elements) => {
+          if (event?.native?.target) {
+            event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          }
+        }
+      : undefined,
+    onClick: onItemClick
+      ? (_event, elements) => {
+          if (elements.length > 0) {
+            const idx = elements[0].index;
+            onItemClick(rows[idx], idx);
+          }
+        }
+      : undefined,
     plugins: {
       legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 }, padding: 12 } },
       centerText: { display: true, value: centerValue, subLabel: centerLabel },
       tooltip: pctTooltip(),
     },
-  }), [centerValue, centerLabel]);
+  }), [centerValue, centerLabel, onItemClick, rows]);
   if (!rows.length) return <ChartPlaceholder title={title} />;
   return (
     <div>
       {title && <h3 className="mb-1 text-xs font-semibold text-stone-800">{title}</h3>}
-      <div className="relative h-56">
+      <div className={`relative ${tall ? 'h-80' : 'h-56'}`}>
         <Doughnut data={data} options={options} plugins={[centerTextPlugin]} />
       </div>
     </div>
   );
 }
 
-export function AnalyticsBar({ rows, valueLabel = '', suffix = '%' }) {
+// Draws a value label above every bar so all bars are labelled consistently.
+const barValueLabelsPlugin = {
+  id: 'barValueLabels',
+  afterDatasetsDraw(chart, _args, opts) {
+    if (!opts?.display || !opts.labels?.length) return;
+    const { ctx } = chart;
+    const meta = chart.getDatasetMeta(0);
+    ctx.save();
+    ctx.font = '600 10px inherit';
+    ctx.fillStyle = '#1c1917';
+    ctx.textAlign = 'center';
+    meta.data.forEach((bar, i) => {
+      const label = opts.labels[i];
+      if (label != null) {
+        ctx.fillText(String(label), bar.x, Math.max(chart.chartArea.top + 8, bar.y - 4));
+      }
+    });
+    ctx.restore();
+  },
+};
+
+export function AnalyticsBar({ rows, valueLabel = '', suffix = '%', onItemClick, tall = false }) {
   const data = useMemo(() => ({
     labels: rows.map((r) => r.label),
     datasets: [{
@@ -114,8 +150,28 @@ export function AnalyticsBar({ rows, valueLabel = '', suffix = '%' }) {
   const options = useMemo(() => ({
     responsive: true,
     maintainAspectRatio: false,
+    onHover: onItemClick
+      ? (event, elements) => {
+          if (event?.native?.target) {
+            event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+          }
+        }
+      : undefined,
+    onClick: onItemClick
+      ? (_event, elements) => {
+          if (elements.length > 0) {
+            const idx = elements[0].index;
+            onItemClick(rows[idx], idx);
+          }
+        }
+      : undefined,
+    layout: { padding: { top: 16 } },
     plugins: {
       legend: { display: false },
+      barValueLabels: {
+        display: true,
+        labels: rows.map((r) => r.shortDisplay || r.display || `${r.value}${suffix}`),
+      },
       tooltip: {
         ...pctTooltip(),
         callbacks: {
@@ -128,19 +184,33 @@ export function AnalyticsBar({ rows, valueLabel = '', suffix = '%' }) {
       },
     },
     scales: {
-      x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 9 } },
+      x: {
+        grid: { display: false },
+        ticks: {
+          font: { size: 10 },
+          autoSkip: false,
+          maxRotation: 35,
+          minRotation: 0,
+        },
+      },
       y: { beginAtZero: true, grid: { color: '#f0efed' }, ticks: { font: { size: 10 }, callback: (v) => `${v}${suffix}` } },
     },
-  }), [rows, suffix]);
+  }), [rows, suffix, onItemClick]);
   if (!rows.length) return <p className="py-10 text-center text-xs text-stone-400">No data recorded yet.</p>;
+  const minWidthPx = rows.length > 8 ? rows.length * 56 : 0;
   return (
-    <div className="relative h-64">
-      <Bar data={data} options={options} />
+    <div className="overflow-x-auto">
+      <div
+        className={`relative ${tall ? 'h-96' : 'h-64'}`}
+        style={minWidthPx ? { minWidth: `${minWidthPx}px` } : undefined}
+      >
+        <Bar data={data} options={options} plugins={[barValueLabelsPlugin]} />
+      </div>
     </div>
   );
 }
 
-export function AnalyticsLine({ rows, valueLabel = '', suffix = '%', color = '#11582a' }) {
+export function AnalyticsLine({ rows, valueLabel = '', suffix = '%', color = '#11582a', tall = false }) {
   const data = useMemo(() => ({
     labels: rows.map((r) => r.label),
     datasets: [{
@@ -184,7 +254,7 @@ export function AnalyticsLine({ rows, valueLabel = '', suffix = '%', color = '#1
   }), [rows, suffix]);
   if (!rows.length) return <p className="py-10 text-center text-xs text-stone-400">No data recorded yet.</p>;
   return (
-    <div className="relative h-64">
+    <div className={`relative ${tall ? 'h-96' : 'h-64'}`}>
       <Line data={data} options={options} />
     </div>
   );

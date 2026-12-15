@@ -2050,7 +2050,7 @@ function SubjectsManager({ readOnly = false }) {
   const [modalSubjectId, setModalSubjectId] = useState(null);
   const [page, setPage] = useState(1);
   const [form, setForm] = useState({ name: '', code: '', sectionId: '', panelHeadId: '', panelHeads: {} });
-  const canManage = !readOnly && (hasPermission('academics.manage') || ['teacher', 'class_teacher', 'academic_chair'].includes(user?.activeRole)) && isCurrentPeriod;
+  const canManage = !readOnly && hasPermission('academics.manage') && isCurrentPeriod;
   const referenceQuery = useQuery({
     queryKey: queryKeys.academicsReference({
       academicYearId: selectedYearId,
@@ -2067,7 +2067,7 @@ function SubjectsManager({ readOnly = false }) {
   const panelHeadQuery = useQuery({
     queryKey: ['academics', 'panel-head-options', selectedYearId, selectedSectionId, user?.id, user?.activeRole],
     queryFn: async () => (await api.get('/academics/panel-head-options')).data.data,
-    enabled: canManage,
+    enabled: hasPermission('academics.manage'),
   });
   const teacherAssignmentsQuery = useQuery({
     queryKey: ['lessons', 'teacher-subjects', selectedYearId, selectedTermId, selectedSectionId],

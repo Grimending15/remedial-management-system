@@ -21,6 +21,7 @@ const {
   RemedialPayment,
 } = require('../../database/models');
 const { AppError } = require('../../shared/middleware/errorHandler');
+const { invalidateAuthContextCache } = require('../../shared/middleware/authorize');
 const { normalizePhone } = require('../../shared/utils/phone');
 const {
   createParentWithStudents,
@@ -706,6 +707,7 @@ async function assignUserRoles(req, res, next) {
       );
     });
 
+    invalidateAuthContextCache(userId);
     return res.json({ success: true, message: 'User roles updated successfully' });
   } catch (err) {
     return next(err);
@@ -799,6 +801,7 @@ async function updateRolePermissions(req, res, next) {
       }
     });
 
+    invalidateAuthContextCache();
     return res.json({ success: true, message: 'Role permissions updated' });
   } catch (err) {
     return next(err);
@@ -841,6 +844,7 @@ async function upsertUserOverride(req, res, next) {
       { returning: true }
     );
 
+    invalidateAuthContextCache(userId);
     return res.json({ success: true, data: override });
   } catch (err) {
     return next(err);
@@ -860,6 +864,7 @@ async function deleteUserOverride(req, res, next) {
       where: { user_id: userId, permission_id: permissionId },
     });
 
+    invalidateAuthContextCache(userId);
     return res.json({ success: true, message: 'Permission override removed' });
   } catch (err) {
     return next(err);

@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Pencil, X } from 'lucide-react';
+import { ArrowLeft, Calendar, Clock3, Pencil, Plus, X } from 'lucide-react';
 import { api } from '../../lib/api';
-import { computeTermWeeks, formatDate, formatTime } from '../../lib/dateTime';
+import { computeTermWeeks, formatDate, formatTime, getSchoolTodayIso, getSchoolWeekdayCode } from '../../lib/dateTime';
 import { formatStaffName } from '../../lib/staffName';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../auth/useAuth';
 import { useModuleRoute } from '../dashboards/DashboardRouteContext';
 import { useSectionScope } from './SectionScopePicker';
 import { LessonStatus } from './LessonsPage';
+import { WeekNavigator } from './WeekNavigator';
 import { Modal } from '../../components/Modal';
 
 const DAYS = [
@@ -56,7 +57,34 @@ function subjectCardColor(subjectId) {
   return SUBJECT_CARD_COLORS[hash % SUBJECT_CARD_COLORS.length];
 }
 
+const STATUS_BADGE = {
+  SCHEDULED: { label: 'Scheduled', cls: 'bg-stone-100 text-stone-700' },
+  ATTENDED: { label: 'Completed', cls: 'bg-emerald-100 text-emerald-800' },
+  MISSED: { label: 'Missed', cls: 'bg-red-100 text-red-700' },
+  MAKEUP: { label: 'Rescheduled', cls: 'bg-amber-100 text-amber-800' },
+};
+
+function getLessonStatusForDate(lesson, occurrenceDate) {
+  if (!occurrenceDate) return 'SCHEDULED';
+  const rec = (lesson.statusRecords || []).find((r) => r.scheduled_date === occurrenceDate);
+  return rec?.status || 'SCHEDULED';
+}
+
+function getSessionStatusSummary(lessons, occurrenceDate) {
+  if (!lessons.length) return null;
+  const counts = { ATTENDED: 0, MISSED: 0, MAKEUP: 0, SCHEDULED: 0 };
+  lessons.forEach((l) => {
+    const st = getLessonStatusForDate(l, occurrenceDate);
+    counts[st] = (counts[st] || 0) + 1;
+  });
+  if (counts.MISSED > 0) return STATUS_BADGE.MISSED;
+  if (counts.MAKEUP > 0) return STATUS_BADGE.MAKEUP;
+  if (counts.ATTENDED === lessons.length) return STATUS_BADGE.ATTENDED;
+  return STATUS_BADGE.SCHEDULED;
+}
+
 function TimetableGrid({ sessions, grades, onAddLesson, onViewDay, onDayClick, streamFilter, canManage, occurrenceDateForDay }) {
+  const [mobileDay, setMobileDay] = useState(() => getSchoolWeekdayCode());
   const sessionsByGradeAndDay = useMemo(() => {
     const map = new Map();
     sessions.forEach((session) => {
@@ -71,22 +99,25 @@ function TimetableGrid({ sessions, grades, onAddLesson, onViewDay, onDayClick, s
     return map;
   }, [sessions]);
 
+  const mobileDayMeta = DAYS.find(([code]) => code === mobileDay) || DAYS[0];
+  const mobileDate = occurrenceDateForDay?.(mobileDay) || '';
+
   return (
-    <div className="overflow-hidden rounded-lg border border-stone-200 bg-white">
-      <div className="flex items-center justify-between border-b border-stone-100 px-4 py-3.5">
+    <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-4 py-3.5">
         <div>
-          <h3 className="text-[13px] font-bold uppercase tracking-wide text-stone-900">Remedial Timetable</h3>
+          <h3 className="text-[13px] font-bold uppercase tracking-wide text-stone-900">Weekly Timetable</h3>
           <p className="mt-0.5 text-[11px] tabular-nums text-stone-500">
-            {grades.length} {grades.length === 1 ? 'class' : 'classes'} · Monday – Sunday · select a cell to view its lessons
+            {grades.length} {grades.length === 1 ? 'class' : 'classes'} · Monday – Sunday · select a lesson to view stream details
           </p>
         </div>
         {canManage && (
           <button
             type="button"
             onClick={onAddLesson}
-            className="rounded-lg bg-brand-primary px-3.5 py-2 text-xs font-medium text-white hover:bg-brand-dark"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-brand-primary px-3.5 py-2 text-xs font-medium text-white hover:bg-brand-dark"
           >
-            Add lesson
+            <Plus className="h-3.5 w-3.5" /> Add lesson
           </button>
         )}
       </div>
@@ -96,106 +127,226 @@ function TimetableGrid({ sessions, grades, onAddLesson, onViewDay, onDayClick, s
           No classes are available in this section.
         </p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs tabular-nums">
-            <thead className="bg-brand-dark text-white">
-              <tr>
-                <th className="w-[104px] px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-brand-100">Day</th>
-                {grades.map((grade) => (
-                  <th key={grade.id} className="min-w-[190px] px-2 py-2.5 text-center text-[13px] font-bold text-white">
-                    {grade.name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y-0">
-              {DAYS.map(([dayCode, dayName]) => {
-                const dayStyle = DAY_STYLES[dayCode] || DAY_STYLES.SUN;
-                const occurrenceDate = occurrenceDateForDay?.(dayCode) || '';
+        <>
+          {/* Mobile Day-Selector + Vertical Cards (< 768px) */}
+          <div className="md:hidden">
+            <div className="flex gap-1.5 overflow-x-auto border-b border-stone-100 bg-stone-50 px-3 py-2.5" role="tablist" aria-label="Select day">
+              {DAYS.map(([code, name]) => {
+                const occ = occurrenceDateForDay?.(code) || '';
+                const active = code === mobileDay;
                 return (
-                <tr key={dayCode} className={`border-b-2 border-stone-200 ${dayCode === 'SAT' ? '[&>td]:border-t-2 [&>td]:border-dashed [&>td]:border-brand-300' : ''}`}>
-                  <td className={`w-[104px] border-r-2 ${dayStyle.border} ${dayStyle.cell} px-3 py-2.5 align-top whitespace-nowrap`}>
-                    {onDayClick ? (
-                      <button type="button" onClick={() => onDayClick(dayCode)} className={`text-[12px] font-bold uppercase tracking-wide ${dayStyle.text} hover:underline`}>
-                        {dayName}
-                      </button>
-                    ) : (
-                      <span className={`text-[12px] font-bold uppercase tracking-wide ${dayStyle.text}`}>{dayName}</span>
+                  <button
+                    key={code}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setMobileDay(code)}
+                    className={`min-h-[40px] shrink-0 rounded-lg px-3 py-1.5 text-left transition ${
+                      active
+                        ? 'bg-brand-primary text-white shadow-sm'
+                        : 'border border-stone-200 bg-white text-stone-700 hover:bg-stone-100'
+                    }`}
+                  >
+                    <span className="block text-[11px] font-bold uppercase">{name.slice(0, 3)}</span>
+                    {occ && (
+                      <span className={`block text-[10px] tabular-nums ${active ? 'text-white/80' : 'text-stone-400'}`}>
+                        {formatDate(occ).slice(0, 5)}
+                      </span>
                     )}
-                    {occurrenceDate && (
-                      <span className={`mt-0.5 block text-[10px] font-medium tabular-nums ${dayStyle.sub}`}>{formatDate(occurrenceDate)}</span>
-                    )}
-                  </td>
-                  {grades.map((grade) => {
-                    const cellSessions = sessionsByGradeAndDay.get(`${grade.id}|${dayCode}`) || [];
-                    const cellLessons = cellSessions.flatMap((session) => (
-                      sessionCardLessons(session)
-                        .filter((lesson) => !streamFilter || Number(lesson.stream_id) === Number(streamFilter))
-                        .map((lesson) => ({ lesson, session }))
-                    ));
-                    const visibleSessionIds = [...new Set(cellLessons.map(({ session }) => session.id))];
-                    // Sessions (Morning/Evening Preps) are visible even before
-                    // any stream lesson is assigned to them.
-                    const visibleSessions = streamFilter
-                      ? cellSessions.filter((session) => visibleSessionIds.includes(session.id))
-                      : cellSessions;
-                    return (
-                      <td key={grade.id} className={`min-w-[190px] ${dayStyle.cell} px-2 py-2 align-top`}>
-                        {visibleSessions.length > 0 ? (
-                          <div className="flex min-h-[84px] flex-col justify-center gap-2">
-                            {visibleSessions.map((session) => {
-                              const isMorningPrep = /morning/i.test(session.name || '');
-                              const isEveningPrep = /evening/i.test(session.name || '');
-                              const isSpecial = isMorningPrep || isEveningPrep;
-                              const sessionLessonCount = cellLessons.filter(({ session: lessonSession }) => lessonSession.id === session.id).length;
-                              const blockClassName = isMorningPrep
-                                ? 'border-brand-dark bg-brand-dark text-white'
-                                : isEveningPrep
-                                  ? 'border-stone-800 bg-stone-800 text-white'
-                                  : `border-2 ${dayStyle.border} bg-white text-stone-900`;
-                              const buttonClassName = isSpecial
-                                ? 'bg-white text-brand-dark hover:bg-brand-tint'
-                                : 'bg-brand-primary text-white hover:bg-brand-dark';
-                              return (
-                                <span
-                                  key={session.id}
-                                  className={`block rounded-lg px-2.5 py-2 shadow-sm ${blockClassName}`}
-                                >
-                                  <span className="block truncate text-[12px] font-bold uppercase tracking-wide">
-                                    {session.name || 'Lesson'}
-                                  </span>
-                                  <span className={`mt-0.5 block text-[11px] font-medium tabular-nums ${isSpecial ? 'text-white/75' : dayStyle.sub}`}>
-                                    {formatTime(session.start_time)} – {formatTime(session.end_time)}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => onViewDay?.(grade.id, dayCode, session.id)}
-                                    className={`mt-2 w-full rounded-lg px-2.5 py-2 text-center text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 ${buttonClassName}`}
-                                    aria-label={`View ${grade.name} stream lessons for ${session.name} on ${dayName}${occurrenceDate ? ` ${formatDate(occurrenceDate)}` : ''}`}
-                                  >
-                                    View stream lessons
-                                    <span className={`ml-1.5 rounded px-1.5 py-px text-[10px] font-semibold tabular-nums ${isSpecial ? 'bg-brand-tint text-brand-primary' : 'bg-white/20 text-white'}`}>
-                                      {sessionLessonCount}
-                                    </span>
-                                  </button>
-                                </span>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <span className="flex min-h-[84px] items-center justify-center rounded-lg bg-stone-50 px-2 text-center text-[11px] text-stone-300">
-                            No lessons
-                          </span>
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
+                  </button>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </div>
+
+            <div className="space-y-3 p-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-stone-900">{mobileDayMeta[1]}</span>
+                {mobileDate && <span className="tabular-nums text-stone-500">{formatDate(mobileDate)}</span>}
+              </div>
+
+              {grades.map((grade) => {
+                const cellSessions = sessionsByGradeAndDay.get(`${grade.id}|${mobileDay}`) || [];
+                const cellLessons = cellSessions.flatMap((session) => (
+                  sessionCardLessons(session)
+                    .filter((lesson) => !streamFilter || Number(lesson.stream_id) === Number(streamFilter))
+                    .map((lesson) => ({ lesson, session }))
+                ));
+                const visibleSessionIds = [...new Set(cellLessons.map(({ session }) => session.id))];
+                const visibleSessions = streamFilter
+                  ? cellSessions.filter((session) => visibleSessionIds.includes(session.id))
+                  : cellSessions;
+
+                if (!visibleSessions.length) return null;
+
+                return (
+                  <div key={grade.id} className="space-y-2 rounded-xl border border-stone-200 bg-stone-50/60 p-3">
+                    <h4 className="text-xs font-bold text-stone-800">{grade.name}</h4>
+                    <div className="space-y-2">
+                      {visibleSessions.map((session) => {
+                        const sLessons = cellLessons.filter(({ session: ls }) => ls.id === session.id).map(({ lesson }) => lesson);
+                        const statusBadge = getSessionStatusSummary(sLessons, mobileDate);
+                        return (
+                          <div key={session.id} className="rounded-lg border border-stone-200 bg-white p-3 shadow-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-bold text-stone-900">{session.name || 'Lesson'}</p>
+                                <p className="mt-0.5 flex items-center gap-1 text-[11px] tabular-nums text-stone-500">
+                                  <Clock3 className="h-3 w-3 shrink-0" />
+                                  {formatTime(session.start_time)} – {formatTime(session.end_time)}
+                                </p>
+                              </div>
+                              {statusBadge && (
+                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusBadge.cls}`}>
+                                  {statusBadge.label}
+                                </span>
+                              )}
+                            </div>
+                            {sLessons.length > 0 && (
+                              <div className="mt-2 space-y-1 border-t border-stone-100 pt-2">
+                                {sLessons.slice(0, 3).map((l) => (
+                                  <p key={l.id} className="truncate text-[11px] text-stone-600">
+                                    <span className="font-medium text-stone-800">{l.stream?.code || l.stream?.name || 'Stream'}</span>
+                                    {' · '}
+                                    {l.subject?.name || 'Unassigned'}
+                                    {l.teacher ? ` · ${formatStaffName(l.teacher)}` : ''}
+                                  </p>
+                                ))}
+                                {sLessons.length > 3 && (
+                                  <p className="text-[10px] font-medium text-stone-400">+{sLessons.length - 3} more streams</p>
+                                )}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onViewDay?.(grade.id, mobileDay, session.id)}
+                              className="mt-2.5 min-h-[36px] w-full rounded-lg bg-brand-primary px-3 py-1.5 text-center text-xs font-semibold text-white hover:bg-brand-dark"
+                            >
+                              View stream lessons ({sLessons.length})
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {grades.every((g) => (sessionsByGradeAndDay.get(`${g.id}|${mobileDay}`) || []).length === 0) && (
+                <p className="rounded-lg border border-dashed border-stone-200 bg-stone-50 py-8 text-center text-xs text-stone-400">
+                  No lessons scheduled for {mobileDayMeta[1]}.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Tablet & Desktop Weekly Grid (>= 768px) */}
+          <div className="hidden overflow-x-auto md:block">
+            <table className="w-full text-left text-xs tabular-nums">
+              <thead className="sticky top-0 z-10 bg-brand-dark text-white">
+                <tr>
+                  <th className="sticky left-0 z-20 w-[112px] bg-brand-dark px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-brand-100">Day</th>
+                  {grades.map((grade) => (
+                    <th key={grade.id} className="min-w-[190px] px-2 py-2.5 text-center text-[13px] font-bold text-white">
+                      {grade.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y-0">
+                {DAYS.map(([dayCode, dayName]) => {
+                  const dayStyle = DAY_STYLES[dayCode] || DAY_STYLES.SUN;
+                  const occurrenceDate = occurrenceDateForDay?.(dayCode) || '';
+                  return (
+                  <tr key={dayCode} className={`border-b-2 border-stone-200 ${dayCode === 'SAT' ? '[&>td]:border-t-2 [&>td]:border-dashed [&>td]:border-brand-300' : ''}`}>
+                    <td className={`sticky left-0 z-10 w-[112px] border-r-2 ${dayStyle.border} ${dayStyle.cell} px-3 py-2.5 align-top whitespace-nowrap`}>
+                      {onDayClick ? (
+                        <button type="button" onClick={() => onDayClick(dayCode)} className={`text-[12px] font-bold uppercase tracking-wide ${dayStyle.text} hover:underline`}>
+                          {dayName}
+                        </button>
+                      ) : (
+                        <span className={`text-[12px] font-bold uppercase tracking-wide ${dayStyle.text}`}>{dayName}</span>
+                      )}
+                      {occurrenceDate && (
+                        <span className={`mt-0.5 block text-[10px] font-medium tabular-nums ${dayStyle.sub}`}>{formatDate(occurrenceDate)}</span>
+                      )}
+                    </td>
+                    {grades.map((grade) => {
+                      const cellSessions = sessionsByGradeAndDay.get(`${grade.id}|${dayCode}`) || [];
+                      const cellLessons = cellSessions.flatMap((session) => (
+                        sessionCardLessons(session)
+                          .filter((lesson) => !streamFilter || Number(lesson.stream_id) === Number(streamFilter))
+                          .map((lesson) => ({ lesson, session }))
+                      ));
+                      const visibleSessionIds = [...new Set(cellLessons.map(({ session }) => session.id))];
+                      const visibleSessions = streamFilter
+                        ? cellSessions.filter((session) => visibleSessionIds.includes(session.id))
+                        : cellSessions;
+                      return (
+                        <td key={grade.id} className={`min-w-[190px] ${dayStyle.cell} px-2 py-2 align-top`}>
+                          {visibleSessions.length > 0 ? (
+                            <div className="flex min-h-[84px] flex-col justify-center gap-2">
+                              {visibleSessions.map((session) => {
+                                const isMorningPrep = /morning/i.test(session.name || '');
+                                const isEveningPrep = /evening/i.test(session.name || '');
+                                const isSpecial = isMorningPrep || isEveningPrep;
+                                const sLessons = cellLessons.filter(({ session: lessonSession }) => lessonSession.id === session.id).map(({ lesson }) => lesson);
+                                const statusBadge = getSessionStatusSummary(sLessons, occurrenceDate);
+                                const blockClassName = isMorningPrep
+                                  ? 'border-brand-dark bg-brand-dark text-white'
+                                  : isEveningPrep
+                                    ? 'border-stone-800 bg-stone-800 text-white'
+                                    : `border-2 ${dayStyle.border} bg-white text-stone-900`;
+                                const buttonClassName = isSpecial
+                                  ? 'bg-white text-brand-dark hover:bg-brand-tint'
+                                  : 'bg-brand-primary text-white hover:bg-brand-dark';
+                                return (
+                                  <span
+                                    key={session.id}
+                                    className={`block rounded-lg px-2.5 py-2 shadow-sm ${blockClassName}`}
+                                  >
+                                    <span className="flex items-center justify-between gap-1">
+                                      <span className="block truncate text-[12px] font-bold uppercase tracking-wide">
+                                        {session.name || 'Lesson'}
+                                      </span>
+                                      {statusBadge && (
+                                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold ${statusBadge.cls}`}>
+                                          {statusBadge.label}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className={`mt-0.5 block text-[11px] font-medium tabular-nums ${isSpecial ? 'text-white/75' : dayStyle.sub}`}>
+                                      {formatTime(session.start_time)} – {formatTime(session.end_time)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onViewDay?.(grade.id, dayCode, session.id)}
+                                      className={`mt-2 w-full rounded-lg px-2.5 py-2 text-center text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 ${buttonClassName}`}
+                                      aria-label={`View ${grade.name} stream lessons for ${session.name} on ${dayName}${occurrenceDate ? ` ${formatDate(occurrenceDate)}` : ''}`}
+                                    >
+                                      View stream lessons
+                                      <span className={`ml-1.5 rounded px-1.5 py-px text-[10px] font-semibold tabular-nums ${isSpecial ? 'bg-brand-tint text-brand-primary' : 'bg-white/20 text-white'}`}>
+                                        {sLessons.length}
+                                      </span>
+                                    </button>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <span className="flex min-h-[84px] items-center justify-center rounded-lg bg-stone-50 px-2 text-center text-[11px] text-stone-300">
+                              No lessons
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </div>
   );
@@ -407,11 +558,17 @@ export function TimetablePageNew() {
     ['admin', 'superadmin'].includes(user?.activeRole) && isUpcoming && isNextTerm;
   const canManage = hasPermission('lessons.manage') && user.activeRole !== 'academic_chair' && (isCurrentPeriod || canPrepareNextTerm);
   const canRecordStatus = hasPermission('lessons.status.manage') && isCurrentPeriod;
-  const todayStr = (() => {
-    const now = new Date();
-    const pad = (v) => String(v).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  })();
+  const todayStr = getSchoolTodayIso();
+
+  const termWeeks = useMemo(
+    () => computeTermWeeks(selectedTerm?.start_date, selectedTerm?.end_date),
+    [selectedTerm?.start_date, selectedTerm?.end_date]
+  );
+  const [selectedWeek, setSelectedWeek] = useState(null);
+  const currentWeekNumber = termWeeks.find((week) => todayStr >= week.weekStartDate && todayStr <= week.weekEndDate)?.weekNumber
+    || termWeeks[0]?.weekNumber
+    || 1;
+  const effectiveWeek = selectedWeek ? Number(selectedWeek) : currentWeekNumber;
 
   const referenceQuery = useQuery({
     queryKey: ['academics', 'reference', selectedYearId, selectedSectionId, user?.id, user?.activeRole],
@@ -419,9 +576,9 @@ export function TimetablePageNew() {
     enabled: Boolean(selectedYearId),
   });
   const timetableQuery = useQuery({
-    queryKey: ['lessons', 'timetable', selectedYearId, selectedTermId, selectedSectionId, user?.id, user?.activeRole],
-    queryFn: async () => (await api.get('/lessons')).data.data,
-    enabled: Boolean(selectedYearId && selectedTermId),
+    queryKey: ['lessons', 'timetable', selectedYearId, selectedTermId, selectedSectionId, effectiveWeek, user?.id, user?.activeRole],
+    queryFn: async () => (await api.get('/lessons', { params: { weekNumber: effectiveWeek } })).data.data,
+    enabled: Boolean(selectedYearId && selectedTermId && effectiveWeek),
   });
   const assignmentsQuery = useQuery({
     queryKey: ['lessons', 'teacher-subjects', selectedYearId, selectedTermId, selectedSectionId],
@@ -443,20 +600,9 @@ export function TimetablePageNew() {
   });
 
   const assignments = assignmentsQuery.data?.assignments || [];
-  const termWeeks = useMemo(
-    () => computeTermWeeks(selectedTerm?.start_date, selectedTerm?.end_date),
-    [selectedTerm?.start_date, selectedTerm?.end_date]
+  const weekSessions = allSessions.filter(
+    (session) => session.week_number == null || Number(session.week_number) === Number(effectiveWeek)
   );
-  const [selectedWeek, setSelectedWeek] = useState('');
-  const currentWeekNumber = termWeeks.find((week) => todayStr >= week.startDate && todayStr <= week.endDate)?.weekNumber
-    || termWeeks[0]?.weekNumber
-    || null;
-  const effectiveWeek = selectedWeek === 'all'
-    ? 'all'
-    : (selectedWeek ? Number(selectedWeek) : currentWeekNumber);
-  const weekSessions = effectiveWeek === 'all'
-    ? allSessions
-    : allSessions.filter((session) => session.week_number == null || Number(session.week_number) === Number(effectiveWeek));
   const teacherAssignmentGroups = useMemo(() => {
     if (user.activeRole !== 'teacher') return [];
     const byKey = new Map();
@@ -803,11 +949,9 @@ export function TimetablePageNew() {
   // term is still ahead). Lesson status is recorded against this exact
   // date, so next week's identical lesson never overwrites this week's.
   const occurrenceDateForDay = (dayCode) => {
-    if (effectiveWeek !== 'all' && effectiveWeek !== null) {
-      const selectedTermWeek = termWeeks[Number(effectiveWeek) - 1];
-      const weekDay = selectedTermWeek?.days?.find((day) => day.dayOfWeek === dayCode);
-      if (weekDay) return weekDay.date;
-    }
+    const selectedTermWeek = termWeeks.find((w) => w.weekNumber === Number(effectiveWeek));
+    const weekDay = selectedTermWeek?.days?.find((day) => day.dayOfWeek === dayCode);
+    if (weekDay) return weekDay.date;
     const dayIndex = DAYS.findIndex(([code]) => code === dayCode);
     if (dayIndex < 0) return '';
     const targetJsDay = (dayIndex + 1) % 7;
@@ -838,34 +982,24 @@ export function TimetablePageNew() {
               : 'Select an academic year and term'} · {selectedSection?.name}{selectedGrade ? ` · ${selectedGrade.name}` : ''}{teacherStreamId ? ` · ${teacherStreamId === 'all' ? 'All streams' : streams.find((stream) => Number(stream.id) === Number(teacherStreamId))?.name || ''}` : ''}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[11px] font-medium text-stone-600">
-            Week
-            <select
-              value={selectedWeek || (effectiveWeek === 'all' ? 'all' : String(effectiveWeek ?? ''))}
-              onChange={(event) => setSelectedWeek(event.target.value)}
-              aria-label="Select term week"
-              className="rounded-md border border-stone-300 bg-white px-2 py-1.5 text-[11px] font-medium text-stone-700"
-            >
-              <option value="all">All weeks</option>
-              {termWeeks.map((week) => (
-                <option key={week.weekNumber} value={week.weekNumber}>
-                  Week {week.weekNumber}
-                </option>
-              ))}
-            </select>
-          </label>
-          {canGoBack && (
+        {canGoBack && (
           <button
             type="button"
             onClick={goBack}
-            className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-700"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-700 hover:bg-stone-50"
           >
             <ArrowLeft className="h-3 w-3" /> Back
           </button>
-          )}
-        </div>
+        )}
       </header>
+
+      <WeekNavigator
+        termWeeks={termWeeks}
+        selectedWeek={effectiveWeek}
+        onSelectWeek={(weekNum) => setSelectedWeek(weekNum)}
+        termStartDate={selectedTerm?.start_date}
+        termEndDate={selectedTerm?.end_date}
+      />
 
       {dayView ? (
         <Modal

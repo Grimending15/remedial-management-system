@@ -83,6 +83,48 @@ export function formatDateTime(value) {
 
 const WEEK_DAY_LABELS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
+export function getSchoolTodayIso() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: SCHOOL_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+export function getSchoolWeekdayCode(dateIso = null) {
+  const iso = dateIso || getSchoolTodayIso();
+  const match = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return 'MON';
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return WEEK_DAY_LABELS[date.getUTCDay()] || 'MON';
+}
+
+export function formatWeekRange(startDate, endDate) {
+  const parse = (value) => {
+    const match = String(value || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  };
+  const s = parse(startDate);
+  const e = parse(endDate);
+  if (!s || !e) return '';
+  const fmtMonthDay = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+  });
+  const fmtFull = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  return `${fmtMonthDay.format(s)} – ${fmtFull.format(e)}`;
+}
+
 export function computeTermWeeks(startDate, endDate) {
   const parse = (value) => {
     const match = String(value || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);

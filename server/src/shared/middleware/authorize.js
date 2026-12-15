@@ -46,6 +46,19 @@ function loadAllPermissions() {
 const AUTH_CONTEXT_CACHE_TTL_MS = 30000;
 const authContextCache = new Map();
 
+function invalidateAuthContextCache(userId = null) {
+  if (userId == null) {
+    authContextCache.clear();
+    return;
+  }
+  const prefix = `${userId}|`;
+  for (const key of authContextCache.keys()) {
+    if (key.startsWith(prefix)) {
+      authContextCache.delete(key);
+    }
+  }
+}
+
 async function resolveUserAuthContext(
   user,
   activeRoleObj,
@@ -251,9 +264,7 @@ async function resolveUserAuthContextUncached(
     resolvedSet.add('fees.view');
   }
   if (activeSlug === 'academic_chair' || activeSlug === 'class_teacher') {
-    for (const permission of ['fees.view', 'fees.collect']) {
-      if (!denySet.has(permission)) resolvedSet.add(permission);
-    }
+    if (!denySet.has('fees.view')) resolvedSet.add('fees.view');
   }
 
   const userSectionIdSet = new Set(userSections.map((us) => us.section_id));
@@ -658,4 +669,5 @@ function authorize(requiredPermissions = null) {
 module.exports = {
   authorize,
   resolveUserAuthContext,
+  invalidateAuthContextCache,
 };
